@@ -1,0 +1,10 @@
+# Ignore everything, then allow only what the dashboard needs.
+# Notebooks and the locally built dashboard.html stay on this computer.
+*
+!.gitignore
+!build_dashboard.py
+!dashboard_template.html
+!requirements.txt
+!.github/
+!.github/workflows/
+!.github/workflows/deploy.yml

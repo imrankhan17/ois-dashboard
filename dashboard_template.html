@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>OIS rates and Bank Rate</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.12); --wash: #f1f1f1;
+  --y2: #257de0; --y5: #f47230; --y10: #00b894; --y25: #f2a600; --market: #6a4ce2; --earlier: #ee7fac;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.13); --wash: #262626;
+    --y2: #338ced; --y5: #e76624; --y10: #00a888; --y25: #d28e05; --market: #9887ef; --earlier: #e24d8b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 56px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -.01em; }
+h2 { font-size: 19px; line-height: 1.3; margin: 0 0 4px; }
+h3 { font-size: 15px; margin: 0 0 2px; }
+p { margin: 0; }
+.sub { color: var(--ink-2); max-width: 75ch; }
+section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px 24px; margin-top: 24px; }
+#path-summary { min-height: 3em; }  /* room for two lines, so the chart below stays put */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 16px 0 12px; }
+.group { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+label { color: var(--ink-2); }
+input[type=date], input[type=number], select, button {
+  font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 4px 9px; min-height: 34px;
+}
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+button[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--y2); outline-offset: 2px; }
+.check { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); cursor: pointer; min-height: 34px; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.key { display: inline-block; width: 18px; height: 0; border-top: 3px solid; border-radius: 2px; flex: none; }
+.key.dash { border-top: 2px dashed var(--ink-2); border-radius: 0; }
+.key.band { height: 12px; border: 0; opacity: .22; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); margin-bottom: 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+#slider { flex: 1 1 220px; min-width: 160px; accent-color: var(--market); }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; touch-action: pan-y; }
+.chart text { font-size: 12px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tip {
+  position: absolute; top: 0; left: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 11px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.13); white-space: nowrap; z-index: 2;
+}
+.tip .when { color: var(--ink-2); margin-bottom: 3px; }
+.tip .row { display: flex; align-items: center; gap: 8px; }
+.tip b { min-width: 46px; font-variant-numeric: tabular-nums; }
+.tip .name { color: var(--ink-2); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 7px 0 7px 16px; border-bottom: 1px solid var(--grid); white-space: nowrap; font-weight: 400; }
+thead th { color: var(--ink-2); font-size: 13px; vertical-align: bottom; }
+th:first-child { text-align: left; padding-left: 0; }
+tbody th .key { margin-right: 9px; vertical-align: middle; }
+tr.fix th, tr.fix td { font-weight: 650; }
+.muted { color: var(--ink-2); }
+.split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px 40px; margin-top: 22px; }
+.note { font-size: 13px; color: var(--ink-2); margin-top: 8px; }
+.note:empty { display: none; }
+#mortgage-form { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 10px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+#m-rate { width: 84px; }
+#mortgage-error:empty { display: none; }
+#mortgage-error { flex-basis: 100%; }
+details { margin-top: 24px; color: var(--ink-2); max-width: 80ch; }
+summary { cursor: pointer; color: var(--ink); }
+details li { margin-top: 7px; }
+[hidden] { display: none !important; }
+@media (max-width: 820px) {
+  main { padding: 22px 12px 40px; }
+  section { padding: 18px 14px; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>OIS rates and Bank Rate</h1>
+  <p class="sub" id="freshness"></p>
+  <div class="group" style="margin-top:8px">
+    <label class="check" id="mortgage-switch"><input type="checkbox" id="mortgage" autocomplete="off"><span class="key dash"></span>Show my mortgage</label>
+    <button type="button" id="mortgage-edit" aria-expanded="false" aria-controls="mortgage-form"></button>
+  </div>
+  <form id="mortgage-form" novalidate hidden>
+    <div class="group"><label for="m-rate">Rate (%)</label><input type="number" id="m-rate" min="0" max="25" step="0.01" inputmode="decimal" autocomplete="off"></div>
+    <div class="group"><label for="m-start">Fix starts</label><input type="date" id="m-start" autocomplete="off"></div>
+    <div class="group"><label for="m-end">Fix ends</label><input type="date" id="m-end" autocomplete="off"></div>
+    <div class="group"><button type="submit">Save</button><button type="button" id="mortgage-remove">Remove</button></div>
+    <p id="mortgage-error" role="alert"></p>
+    <p class="note" style="margin:0;flex-basis:100%">Saved only in this browser. It is never sent anywhere.</p>
+  </form>
+
+  <section aria-labelledby="h-ois">
+    <h2 id="h-ois">OIS rates between two dates</h2>
+    <p class="sub" id="ois-summary"></p>
+    <div class="controls">
+      <div class="group"><label for="from">From</label><input type="date" id="from"></div>
+      <div class="group"><label for="to">To</label><input type="date" id="to"></div>
+      <div class="group" id="presets" role="group" aria-label="Date presets"></div>
+    </div>
+    <div class="controls" id="series" role="group" aria-label="Lines to show"></div>
+    <div class="chart" id="ois-chart"></div>
+    <div class="scroll"><table id="ois-table"></table></div>
+  </section>
+
+  <section aria-labelledby="h-path">
+    <h2 id="h-path">Where the market expected Bank Rate to go</h2>
+    <p class="sub" id="path-summary"></p>
+    <div class="controls">
+      <div class="group"><label for="asof">As of</label><input type="date" id="asof"><button type="button" id="latest">Latest</button></div>
+      <input type="range" id="slider" min="0" step="1" aria-label="Move the as-of date">
+    </div>
+    <div class="controls">
+      <div class="group" role="group" aria-label="Years ahead">
+        <button type="button" data-years="5" aria-pressed="true">5 years ahead</button>
+        <button type="button" data-years="25" aria-pressed="false">25 years ahead</button>
+      </div>
+      <label class="check"><input type="checkbox" id="band" checked autocomplete="off">Error range</label>
+      <div class="group"><label for="level">covering</label>
+        <select id="level" autocomplete="off">
+          <option value="50">half of past forecasts</option>
+          <option value="80">80% of past forecasts</option>
+          <option value="90">90% of past forecasts</option>
+        </select></div>
+    </div>
+    <div class="legend" id="path-legend"></div>
+    <div class="chart" id="path-chart"></div>
+    <p class="note" id="path-note"></p>
+    <div class="split">
+      <div><h3>Forecast against outcome</h3><div class="scroll"><table id="path-table"></table></div></div>
+      <div><h3>How far out past forecasts were, by months ahead</h3><p class="note" id="err-sub" style="margin-top:0"></p><div class="chart" id="err-chart"></div></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-cmp">
+    <h2 id="h-cmp">How expectations changed between two dates</h2>
+    <p class="sub" id="cmp-summary"></p>
+    <div class="controls">
+      <div class="group"><label for="cmp-a">Earlier</label><input type="date" id="cmp-a"></div>
+      <div class="group"><label for="cmp-b">Later</label><input type="date" id="cmp-b"></div>
+      <div class="group" id="cmp-presets" role="group" aria-label="Compare the latest curve with"></div>
+    </div>
+    <div class="controls">
+      <div class="group" role="group" aria-label="Years ahead to compare">
+        <button type="button" data-cmp-years="5">5 years ahead</button>
+        <button type="button" data-cmp-years="25">25 years ahead</button>
+      </div>
+    </div>
+    <div class="legend" id="cmp-legend"></div>
+    <div class="chart" id="cmp-chart"></div>
+    <div class="scroll"><table id="cmp-table"></table></div>
+    <p class="note" id="cmp-note"></p>
+  </section>
+
+  <section aria-labelledby="h-past">
+    <h2 id="h-past">How past forecasts turned out</h2>
+    <p class="sub">One market path for each quarter since 2009, against what Bank Rate actually did. Hover to pick out a single forecast.</p>
+    <div class="legend" id="past-legend" style="margin-top:14px"></div>
+    <div class="chart" id="past-chart"></div>
+    <h3 style="margin-top:26px">Which way the market missed</h3>
+    <p class="sub" id="miss-summary"></p>
+    <div class="controls">
+      <div class="group" id="miss-years" role="group" aria-label="How far ahead the forecast looked"></div>
+    </div>
+    <div class="chart" id="miss-chart"></div>
+    <div class="scroll"><table id="miss-table"></table></div>
+    <p class="note">Points are actual Bank Rate minus the market path, so a plus means Bank Rate ended higher than expected. Averages only include forecasts whose outcome is known.</p>
+  </section>
+
+  <section aria-labelledby="h-next" data-mortgage>
+    <h2 id="h-next">What the market implies for your next fix</h2>
+    <p class="sub" id="next-summary"></p>
+    <div id="next-body">
+    <div class="legend" id="next-legend" style="margin-top:14px"></div>
+    <div class="chart" id="next-chart"></div>
+    <div class="scroll"><table id="next-table"></table></div>
+    <p class="note">These are wholesale rates. A lender would normally add its own margin, so expect an actual mortgage rate to be higher.</p>
+    </div>
+  </section>
+
+  <details>
+    <summary>How these numbers are worked out</summary>
+    <ul>
+      <li>The 2, 5, 10 and 25 year rates are the Bank of England's published OIS spot rates. The notebooks average the forward rates instead, which typically gives a figure 0 to 3 hundredths of a point higher.</li>
+      <li>The market path is the OIS instantaneous forward curve: monthly points to 5 years, then half-yearly points to 25. It tracks the overnight rate SONIA, which sits close to Bank Rate, and longer maturities include a premium for risk. So it is not a pure forecast.</li>
+      <li>For every curve since January 2009 and every month ahead up to 60, the error is the gap between the forward rate and what Bank Rate turned out to be. The range is the forecast plus or minus the size of error that the chosen share of past forecasts stayed within.</li>
+      <li>There are thousands of daily forecasts, but neighbouring ones are nearly identical, so the longer horizons reflect only a few separate rate cycles. Treat the range as a rough guide, not a probability.</li>
+      <li>The range always uses the full history. For a past date, that includes errors nobody could have known about at the time.</li>
+      <li>The chart of past forecasts uses the first curve published in each quarter. The averages below it use every daily curve, grouped by the year the forecast was made.</li>
+      <li data-mortgage>The next-fix rates are the average of each day's forward curve over the years the new fix would cover. They are what the market implied that day, not a forecast of what lenders will offer.</li>
+      <li>10 and 25 year data starts in January 2016. Too few forecasts beyond 5 years have played out to give an error range.</li>
+    </ul>
+  </details>
+</main>
+
+<script>
+'use strict';
+const D = /*DATA*/null;
+
+/* ---------- data ---------- */
+const DAY = 864e5, M = D.months.length, N = D.days.length;
+function unpack(b64) {
+  const s = atob(b64), bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return new Int16Array(bytes.buffer);
+}
+const FWD = unpack(D.forwards), SPOT = unpack(D.spot);
+const cell = (arr, i) => arr[i] === D.missing ? null : arr[i] / D.scale;
+const SERIES = [
+  { id: 'y2', name: '2 year', col: 0 }, { id: 'y5', name: '5 year', col: 1 },
+  { id: 'y10', name: '10 year', col: 2, on: false }, { id: 'y25', name: '25 year', col: 3, on: false },
+  { id: 'br', name: 'Bank Rate' },
+].map(s => ({ on: true, ...s, color: s.id === 'br' ? 'var(--ink)' : `var(--${s.id})` }));
+
+const toDay = iso => Math.round(Date.parse(iso + 'T00:00:00Z') / DAY);
+const toISO = d => new Date(d * DAY).toISOString().slice(0, 10);
+const fmtDate = (d, o = { day: 'numeric', month: 'short', year: 'numeric' }) =>
+  new Date(d * DAY).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+const pct = v => v == null ? '–' : v.toFixed(2).replace('-', '−') + '%';
+const signed = v => (v > 0.004999 ? '+' : v < -0.004999 ? '−' : '') + Math.abs(v).toFixed(2);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function addMonths(d, m) {
+  const t = new Date(d * DAY), y = t.getUTCFullYear(), k = t.getUTCMonth() + m;
+  const last = new Date(Date.UTC(y, k + 1, 0)).getUTCDate();
+  return Date.UTC(y, k, Math.min(t.getUTCDate(), last)) / DAY;
+}
+/* index of the last item <= x, or -1 */
+function lastAtOrBefore(arr, x, get = v => v) {
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (get(arr[mid]) <= x) lo = mid + 1; else hi = mid; }
+  return lo - 1;
+}
+/* Bank Rate on a day, or null if that day has not happened yet */
+function bankRate(d) {
+  if (d > D.built) return null;
+  const i = lastAtOrBefore(D.bankRate, d, r => r[0]);
+  return i < 0 ? null : D.bankRate[i][1];
+}
+const spot = (i, col) => cell(SPOT, i * 4 + col);
+const FIRST = D.days[0], LAST = D.days[N - 1];
+/* first curve that runs all the way to 25 years */
+const FIRST_LONG = D.days.findIndex((_, i) => cell(FWD, i * M + M - 1) != null);
+const firstIndex = years => years > 5 ? FIRST_LONG : 0;
+
+/* The market path as of curve i: points {d, months, v, err} */
+function path(i, years, level) {
+  const out = [];
+  for (let k = 0; k < M && D.months[k] <= years * 12; k++) {
+    const v = cell(FWD, i * M + k);
+    if (v == null) break;
+    out.push({ d: addMonths(D.days[i], D.months[k]), months: D.months[k], v, err: D.errors[level][k] ?? null });
+  }
+  return out;
+}
+/* Straight-line reading of the path between its points */
+function readPath(pts, d) {
+  const i = lastAtOrBefore(pts, d, p => p.d);
+  if (i < 0) return null;
+  const a = pts[i], b = pts[i + 1];
+  if (!b) return a.d === d ? { v: a.v, err: a.err } : null;
+  const t = (d - a.d) / (b.d - a.d);
+  return { v: a.v + t * (b.v - a.v), err: t === 0 ? a.err : a.err == null || b.err == null ? null : a.err + t * (b.err - a.err) };
+}
+
+/* ---------- drawing ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) k === 'style' ? e.style.cssText = attrs[k] : e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.append(e);
+  return e;
+}
+function el(tag, cls, parent, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  if (parent) parent.append(e);
+  return e;
+}
+function key(color, parent, cls = 'key') {
+  const k = el('span', cls, parent);
+  if (cls === 'key band') k.style.background = color; else if (cls === 'key') k.style.borderColor = color;
+}
+function yScale(lo, hi, height) {
+  if (lo > hi) [lo, hi] = [0, 6];                       /* no lines switched on */
+  if (hi - lo < 0.2) { lo -= 0.25; hi += 0.25; }        /* a flat line still needs some height */
+  const span = hi - lo, step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5].find(s => span / s <= Math.max(4, height / 45)) || 5;
+  const a = Math.floor(lo / step + 1e-9) * step, b = Math.ceil(hi / step - 1e-9) * step, ticks = [];
+  for (let v = a; v <= b + 1e-9; v += step) ticks.push(Math.round(v * 1000) / 1000);
+  return { lo: a, hi: b, ticks, digits: step < 0.1 || step === 0.25 ? 2 : 1 };
+}
+function xTicks(x0, x1, width) {
+  const max = Math.max(3, Math.floor(width / 78)), days = x1 - x0;
+  if (days < 75) {
+    const step = [1, 2, 7, 14, 28].find(s => days / s <= max) || 28, out = [];
+    for (let d = x0; d <= x1; d += step) out.push([d, fmtDate(d, { day: 'numeric', month: 'short' })]);
+    return out;
+  }
+  const step = [1, 2, 3, 6, 12, 24, 60, 120].find(s => days / 30.44 / s <= max) || 120, out = [];
+  const y = new Date(x0 * DAY).getUTCFullYear();
+  for (let m = 0; ; m += step) {
+    const year = step >= 12 ? Math.floor(y / (step / 12)) * (step / 12) : y, d = Date.UTC(year, m, 1) / DAY;
+    if (d > x1) return out;
+    if (d >= x0) out.push([d, step >= 12 ? String(new Date(d * DAY).getUTCFullYear()) : fmtDate(d, { month: 'short', year: '2-digit' })]);
+  }
+}
+
+/* A time or numeric chart frame with a crosshair. spec: {label, height, x, y, ticks, draw, snap, tip, start} */
+function chart(host, spec) {
+  const W = host.clientWidth;
+  if (!W) return;
+  const H = spec.height, ref = spec.reference;
+  const m = { l: 46, r: 14, t: spec.top || 12, b: 28 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const Y = yScale(spec.y[0], spec.y[1], ph);
+  const x = v => m.l + (v - spec.x[0]) / (spec.x[1] - spec.x[0]) * pw;
+  const y = v => m.t + (Y.hi - v) / (Y.hi - Y.lo) * ph;
+  const hadFocus = host.contains(document.activeElement);
+  host.replaceChildren();
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', tabindex: 0, 'aria-label': spec.label }, host);
+  for (const t of Y.ticks) {
+    svg('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), style: 'stroke:var(--grid)' }, root);
+    svg('text', { x: m.l - 8, y: y(t) + 4, 'text-anchor': 'end' }, root, spec.tick ? spec.tick(t, Y.digits) : t.toFixed(Y.digits).replace('-', '−') + '%');
+  }
+  svg('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, style: 'stroke:var(--axis)' }, root);
+  for (const [v, text] of spec.ticks(pw)) {
+    const px = x(v);
+    svg('line', { x1: px, x2: px, y1: H - m.b, y2: H - m.b + 4, style: 'stroke:var(--axis)' }, root);
+    svg('text', { x: px, y: H - 8, 'text-anchor': px > W - 24 ? 'end' : 'middle' }, root, text);
+  }
+  if (ref) {
+    const ry = y(ref.v);
+    svg('line', { x1: x(ref.from), x2: x(ref.to), y1: ry, y2: ry, style: 'stroke:var(--ink-2);stroke-width:1.5;stroke-dasharray:6 4' }, root);
+  }
+  const line = (d, color) => svg('path', { d, style: `fill:none;stroke:${color};stroke-width:2;stroke-linejoin:round;stroke-linecap:round` }, root);
+  const dot = (vx, vy, color, parent) => svg('circle', { cx: x(vx), cy: y(vy), r: 4, style: `fill:${color};stroke:var(--surface);stroke-width:2` }, parent);
+  spec.draw({ root, x, y, m, W, H, line });
+  if (ref && spec.labelReference) {
+    svg('text', { x: Math.max(x(ref.to) - 5, m.l + 100), y: y(ref.v) + 15, 'text-anchor': 'end', style: 'paint-order:stroke;stroke:var(--surface);stroke-width:4;stroke-linejoin:round' }, root, ref.text);
+  }
+
+  const cursor = svg('g', {}, root), tip = el('div', 'tip', host);
+  tip.hidden = true;
+  let at = null;
+  function show(v) {
+    at = v;
+    const info = spec.tip(v);
+    cursor.replaceChildren();
+    svg('line', { x1: x(v), x2: x(v), y1: m.t, y2: H - m.b, style: 'stroke:var(--ink-2)' }, cursor);
+    if (info.path) svg('path', { d: info.path, style: 'fill:none;stroke:var(--market);stroke-width:3;stroke-linejoin:round' }, cursor);
+    tip.replaceChildren();
+    el('div', 'when', tip, info.title);
+    for (const r of info.rows) {
+      if (r.v != null) dot(v, r.v, r.color, cursor);
+      const row = el('div', 'row', tip);
+      key(r.color, row, r.cls);
+      el('b', '', row, r.text ?? pct(r.v));
+      el('span', 'name', row, r.name);
+    }
+    tip.hidden = false;
+    const before = x(v) - 14 - tip.offsetWidth, after = x(v) + 14;
+    const left = spec.tipBefore ? (before < 0 ? after : before) : (after + tip.offsetWidth > W ? before : after);
+    tip.style.transform = `translate(${clamp(left, 0, Math.max(0, W - tip.offsetWidth))}px, ${m.t + 6}px)`;
+  }
+  function hide() { cursor.replaceChildren(); tip.hidden = true; at = null; }
+  root.addEventListener('pointermove', e => {
+    const px = (e.clientX - root.getBoundingClientRect().left) * W / root.getBoundingClientRect().width;
+    show(spec.snap(spec.x[0] + (clamp(px, m.l, W - m.r) - m.l) / pw * (spec.x[1] - spec.x[0]), 0));
+  });
+  root.addEventListener('pointerleave', hide);
+  root.addEventListener('blur', hide);
+  root.addEventListener('keydown', e => {
+    const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (e.key === 'Escape') hide();
+    if (!dir) return;
+    e.preventDefault();
+    show(at == null ? spec.snap(spec.start, 0) : spec.snap(at, dir * (e.shiftKey ? 10 : 1)));
+  });
+  if (hadFocus) root.focus({ preventScroll: true });
+}
+/* Step line for Bank Rate between two days, stopping at the last known day */
+function bankRatePath(x0, x1, x, y) {
+  const end = Math.min(x1, D.built);
+  let d = `M${x(x0)} ${y(bankRate(x0))}`;
+  for (const [day, rate] of D.bankRate) if (day > x0 && day <= end) d += `H${x(day).toFixed(1)}V${y(rate).toFixed(1)}`;
+  return d + `H${x(end).toFixed(1)}`;
+}
+/* Line through one value per curve day, broken where a day has no data */
+function dailyPath(i0, i1, value, x, y) {
+  let d = '', pen = 'M';
+  for (let i = i0; i <= i1; i++) {
+    const v = value(i);
+    if (v == null) { pen = 'M'; continue; }
+    d += pen + x(D.days[i]).toFixed(1) + ' ' + y(v).toFixed(1); pen = 'L';
+  }
+  return d;
+}
+/* Crosshair movement over curve days i0 to i1 */
+const daySnap = (i0, i1) => (v, move) => {
+  let i = lastAtOrBefore(D.days, v);
+  if (!move && i < i1 && D.days[i + 1] - v < v - D.days[i]) i++;
+  return D.days[clamp(i + move, i0, i1)];
+};
+const pathLine = (pts, x, y) => 'M' + pts.map(p => `${x(p.d).toFixed(1)} ${y(p.v).toFixed(1)}`).join('L');
+/* Labelled vertical line. Each row sits lower than the last so labels never overlap */
+function marker({ root, x, m, W, H }, d, label, row) {
+  const px = x(d), right = px + 170 > W;
+  svg('line', { x1: px, x2: px, y1: 18 + row * 16, y2: H - m.b, style: 'stroke:var(--axis);stroke-width:1.5' }, root);
+  svg('text', { x: px + (right ? -5 : 5), y: 16 + row * 16, 'text-anchor': right ? 'end' : 'start' }, root, label);
+}
+/* items: [color, name, key class] */
+function legend(id, items) {
+  const host = document.getElementById(id); host.replaceChildren();
+  for (const [color, name, cls] of items) { const e = el('span', '', host); key(color, e, cls); e.append(name); }
+}
+/* Fill a table. Each row is {name, cells, fix, color}; a null cell shows as a dash */
+function fillTable(t, heads, rows) {
+  t.replaceChildren();
+  const head = el('tr', '', el('thead', '', t)), body = el('tbody', '', t);
+  heads.forEach(h => el('th', '', head, h).scope = 'col');
+  for (const row of rows) {
+    const tr = el('tr', row.fix ? 'fix' : '', body);
+    el('th', '', tr, row.name).scope = 'row';
+    row.cells.forEach(c => el('td', c === 'Not yet' ? 'muted' : '', tr, c ?? '–'));
+  }
+}
+function bankRateLevels(x0, x1) {
+  return [bankRate(x0), ...D.bankRate.filter(r => r[0] > x0 && r[0] <= x1).map(r => r[1])];
+}
+/* Mortgage details are typed in on the page and kept in this browser only: {rate, start, end}, or null */
+const STORE = 'ois-dashboard-mortgage';
+const validMortgage = m => !!m && [m.rate, m.start, m.end].every(Number.isFinite) && m.rate >= 0 && m.rate <= 25 && m.start < m.end;
+let mortgage = null;
+try { const saved = JSON.parse(localStorage.getItem(STORE)); if (validMortgage(saved)) mortgage = saved; } catch { /* storage is blocked or unreadable */ }
+const mortgageText = () => `Mortgage ${mortgage.rate.toFixed(2)}%`;
+/* The part of the mortgage's fixed period that falls between two days, or null */
+function mortgageLine(x0, x1) {
+  if (!state.mortgage) return null;
+  const from = Math.max(x0, mortgage.start), to = Math.min(x1, mortgage.end);
+  return from < to ? { v: mortgage.rate, text: mortgageText(), from, to } : null;
+}
+
+/* ---------- section 1: OIS rates ---------- */
+const $ = id => document.getElementById(id);
+const state = { from: clamp(toDay('2024-01-01'), FIRST, LAST), to: LAST, i: N - 1, years: 5, band: true, level: '50', mortgage: !!mortgage, cmpYears: 5, missMonths: 24,
+  a: lastAtOrBefore(D.days, addMonths(LAST, -12)), b: N - 1 };
+const PRESETS = [
+  ['1 month', () => addMonths(LAST, -1)], ['1 year', () => addMonths(LAST, -12)],
+  ['2 years', () => addMonths(LAST, -24)], ['3 years', () => addMonths(LAST, -36)],
+  ['5 years', () => addMonths(LAST, -60)], ['Since 2024', () => toDay('2024-01-01')], ['All', () => FIRST],
+];
+
+function drawOIS() {
+  const { from, to } = state, on = SERIES.filter(s => s.on);
+  const i0 = lastAtOrBefore(D.days, from - 1) + 1, i1 = lastAtOrBefore(D.days, to);
+  const d0 = D.days[i0], d1 = D.days[i1], value = (s, i) => s.id === 'br' ? bankRate(D.days[i]) : spot(i, s.col);
+  $('from').value = toISO(from); $('to').value = toISO(to);
+  [...$('presets').children].forEach((b, k) => b.setAttribute('aria-pressed', to === LAST && from === PRESETS[k][1]()));
+
+  const reference = mortgageLine(d0, d1), levels = reference ? [reference.v] : [], rows = on.map(s => {
+    let lo = Infinity, hi = -Infinity;
+    if (s.id === 'br') for (const v of bankRateLevels(d0, d1)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    else for (let i = i0; i <= i1; i++) { const v = value(s, i); if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+    if (lo <= hi) levels.push(lo, hi);
+    return { s, a: value(s, i0), b: value(s, i1), lo: lo <= hi ? lo : null, hi: lo <= hi ? hi : null };
+  });
+
+  /* describe the 5 year rate, or the first ticked rate with data on both dates */
+  const known = rows.filter(r => r.a != null && r.b != null), moved = known.find(r => r.s.id === 'y5') || known[0];
+  const change = moved ? moved.b - moved.a : 0, name = moved && (moved.s.id === 'br' ? 'Bank Rate' : `the ${moved.s.name} rate`);
+  $('ois-summary').textContent = !rows.length ? 'Tick a rate below to see how it changed.'
+    : !moved ? `The ticked rates have no data for ${fmtDate(rows[0].a == null ? d0 : d1)}${d0 < D.days[FIRST_LONG] ? `. 10 and 25 year data starts on ${fmtDate(D.days[FIRST_LONG])}` : ''}.`
+    : `Between ${fmtDate(d0)} and ${fmtDate(d1)} ${name} ` + (Math.abs(change) < 0.005 ? `was unchanged at ${pct(moved.b)}.`
+      : `${change > 0 ? 'rose' : 'fell'} ${Math.abs(change).toFixed(2)} points, from ${pct(moved.a)} to ${pct(moved.b)}.`);
+
+  /* hidden rather than removed, so the row never reflows and moves the chart */
+  $('mortgage-key').hidden = !mortgage;
+  $('mortgage-key').style.visibility = reference ? '' : 'hidden';
+  if (mortgage) mortgageKeyText.textContent = mortgageText();
+
+  chart($('ois-chart'), {
+    label: 'Line chart of OIS rates and Bank Rate over the selected dates. Use the arrow keys to read values.',
+    height: 380, x: [d0, d1], y: [Math.min(...levels), Math.max(...levels)], ticks: w => xTicks(d0, d1, w), reference, start: d1,
+    draw({ x, y, line }) {
+      for (const s of on) {
+        if (s.id === 'br') { line(bankRatePath(d0, d1, x, y), s.color); continue; }
+        const d = dailyPath(i0, i1, i => value(s, i), x, y);
+        if (d) line(d, s.color);
+      }
+    },
+    snap: daySnap(i0, i1),
+    tip(v) {
+      const i = lastAtOrBefore(D.days, v);
+      return { title: fmtDate(v), rows: on.map(s => ({ v: value(s, i), name: s.name, color: s.color })).filter(r => r.v != null) };
+    },
+  });
+
+  changeTable($('ois-table'), d0, d1, rows);
+}
+/* rows: {s: {name, color}, a, b, lo, hi} */
+function changeTable(t, d0, d1, rows) {
+  t.replaceChildren(); t.hidden = !rows.length;
+  const head = el('tr', '', el('thead', '', t));
+  ['Rate', fmtDate(d0), fmtDate(d1), 'Change (points)', 'Lowest', 'Highest'].forEach(h => el('th', '', head, h).scope = 'col');
+  const body = el('tbody', '', t);
+  for (const r of rows) {
+    const tr = el('tr', '', body), th = el('th', '', tr);
+    th.scope = 'row'; key(r.s.color, th); th.append(r.s.name);
+    el('td', r.a == null ? 'muted' : '', tr, r.a == null ? 'No data' : pct(r.a));
+    el('td', r.b == null ? 'muted' : '', tr, r.b == null ? 'No data' : pct(r.b));
+    el('td', '', tr, r.a == null || r.b == null ? '–' : signed(r.b - r.a));
+    el('td', '', tr, pct(r.lo)); el('td', '', tr, pct(r.hi));
+  }
+}
+function setRange(from, to) {
+  if (from > to) [from, to] = [to, from];
+  from = clamp(from, FIRST, LAST); to = clamp(to, FIRST, LAST);
+  /* keep at least two curves in view so there is something to compare */
+  const j = Math.max(1, lastAtOrBefore(D.days, to)), i = Math.min(lastAtOrBefore(D.days, from - 1) + 1, j - 1);
+  state.from = Math.min(from, D.days[i]); state.to = Math.max(to, D.days[j]);
+  drawOIS();
+}
+
+/* ---------- section 2: market path ---------- */
+const LEVEL_TEXT = { 50: 'half', 80: '80%', 90: '90%' };
+function drawPath() {
+  const first = firstIndex(state.years);
+  state.i = Math.max(state.i, first);
+  $('slider').min = first; $('asof').min = toISO(D.days[first]);
+  const { i, years, band, level } = state, asof = D.days[i], pts = path(i, years, level), latest = i === N - 1;
+  const x0 = Math.max(D.bankRate[0][0], addMonths(asof, -36)), x1 = pts[pts.length - 1].d, fixEnd = state.mortgage ? mortgage.end : -Infinity, reference = mortgageLine(x0, x1);
+  $('asof').value = toISO(asof); $('slider').value = i; $('slider').setAttribute('aria-valuetext', fmtDate(asof));
+  $('latest').disabled = latest; $('level').disabled = !band;
+  document.querySelectorAll('[data-years]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.years === years));
+
+  const full = path(i, 25, level), atFix = fixEnd > asof ? readPath(full, fixEnd) : null;
+  const oneYear = full[11], happened = bankRate(oneYear.d);
+  let text = `On ${fmtDate(asof)}, Bank Rate was ${pct(bankRate(asof))} and the market path had it at ${pct(oneYear.v)} a year later`;
+  text += happened == null ? '' : `. It turned out to be ${pct(happened)}`;
+  if (atFix) text += `${happened == null ? ',' : '. The path had it'} ${happened == null ? 'and at ' : 'at '}${pct(atFix.v)} when your mortgage fix ends on ${fmtDate(fixEnd)}`;
+  $('path-summary').textContent = text + '.';
+
+  const banded = pts.filter(p => p.err != null), levels = [0, 6, ...(reference ? [reference.v] : []), ...bankRateLevels(x0, Math.min(x1, D.built)), ...pts.map(p => p.v)];
+  if (band) banded.forEach(p => levels.push(p.v - p.err, p.v + p.err));
+
+  legend('path-legend', [['var(--ink)', 'Bank Rate'], ['var(--market)', 'Market path'],
+    ...(band ? [['var(--market)', `Range covering ${LEVEL_TEXT[level]} of past forecasts`, 'key band']] : [])]);
+
+  chart($('path-chart'), {
+    label: `Line chart of Bank Rate and the market's expected path as of ${fmtDate(asof)}. Use the arrow keys to read values.`,
+    height: 420, top: 42, x: [x0, x1], y: [Math.min(...levels), Math.max(...levels)], ticks: w => xTicks(x0, x1, w), reference, labelReference: true, start: pts[0].d,
+    draw(c) {
+      const { root, x, y, line } = c;
+      if (band && banded.length) {
+        const up = banded.map(p => `${x(p.d).toFixed(1)} ${y(p.v + p.err).toFixed(1)}`), down = banded.map(p => `${x(p.d).toFixed(1)} ${y(p.v - p.err).toFixed(1)}`).reverse();
+        svg('path', { d: `M${up.concat(down).join('L')}Z`, style: 'fill:var(--market);opacity:.16' }, root);
+      }
+      marker(c, asof, `As of ${fmtDate(asof)}`, 0);
+      if (fixEnd > asof && fixEnd <= x1) marker(c, fixEnd, `Fix ends ${fmtDate(fixEnd)}`, 1);
+      line(bankRatePath(x0, x1, x, y), 'var(--ink)');
+      line(pathLine(pts, x, y), 'var(--market)');
+    },
+    snap(v, move) {
+      /* daily up to the as-of date, then on the path's own points */
+      if (v <= asof && !(move > 0 && v + move * 7 > asof)) return Math.round(clamp(v + move * 7, x0, asof));
+      if (v <= asof) return pts[0].d;
+      let k = lastAtOrBefore(pts, v, p => p.d);
+      if (!move && (k < 0 || (pts[k + 1] && pts[k + 1].d - v < v - pts[k].d))) k++;
+      k += move;
+      return k < 0 ? asof : pts[Math.min(k, pts.length - 1)].d;
+    },
+    tip(v) {
+      const p = v > asof && pts.find(q => q.d === v), actual = bankRate(v), rows = [];
+      if (p) rows.push({ v: p.v, name: 'market path', color: 'var(--market)' });
+      if (p && band && p.err != null) rows.push({ text: `${pct(p.v - p.err)} to ${pct(p.v + p.err)}`, name: 'range', color: 'var(--market)', cls: 'key band' });
+      if (actual != null) rows.push({ v: actual, name: p ? 'actual Bank Rate' : 'Bank Rate', color: 'var(--ink)' });
+      return { title: p ? `${fmtDate(v)}, ${p.months < 12 ? p.months + (p.months > 1 ? ' months' : ' month') : +(p.months / 12).toFixed(1) + (p.months === 12 ? ' year' : ' years')} ahead` : fmtDate(v), rows };
+    },
+  });
+
+  $('path-note').textContent = years < 25 ? '' : pts[pts.length - 1].months <= 60
+    ? `The Bank of England has no data beyond 5 years for ${fmtDate(asof)}, so the path stops there. Try the day before or after.`
+    : `25 year data starts on ${fmtDate(D.days[FIRST_LONG])}, so you can't go back further.`
+    + (band ? ' The error range stops at 5 years because too few longer forecasts have played out.' : '');
+
+  const t = $('path-table'); t.replaceChildren();
+  const head = el('tr', '', el('thead', '', t));
+  ['Ahead', 'Date', 'Market path', ...(band ? ['Range'] : []), 'Actual', 'Miss (points)'].forEach(h => el('th', '', head, h).scope = 'col');
+  const body = el('tbody', '', t);
+  const list = [6, 12, 24, 36, 60, 120, 180, 300].filter(k => k <= years * 12).map(k => pts.find(p => p.months === k)).filter(Boolean)
+    .map(p => ({ ...p, name: p.months < 12 ? `${p.months} months` : `${p.months / 12} year${p.months > 12 ? 's' : ''}` }));
+  if (atFix) list.push({ ...atFix, d: fixEnd, name: 'Fix ends', fix: true });
+  list.sort((a, b) => a.d - b.d);
+  for (const p of list) {
+    const tr = el('tr', p.fix ? 'fix' : '', body), actual = bankRate(p.d);
+    el('th', '', tr, p.name).scope = 'row';
+    el('td', '', tr, fmtDate(p.d)); el('td', '', tr, pct(p.v));
+    if (band) el('td', '', tr, p.err == null ? '–' : `${pct(p.v - p.err)} to ${pct(p.v + p.err)}`);
+    el('td', actual == null ? 'muted' : '', tr, actual == null ? 'Not yet' : pct(actual));
+    el('td', '', tr, actual == null ? '–' : signed(actual - p.v));
+  }
+
+  const errs = D.errors[level], word = LEVEL_TEXT[level][0].toUpperCase() + LEVEL_TEXT[level].slice(1);
+  $('err-sub').textContent = `${word} of forecasts since 2009 were within this many points.`;
+  chart($('err-chart'), {
+    label: 'Line chart of forecast error by months ahead. Use the arrow keys to read values.',
+    height: 230, x: [0, 60], y: [0, Math.max(...errs)], ticks: () => [0, 12, 24, 36, 48, 60].map(v => [v, String(v)]), start: 12,
+    draw({ x, y, line }) {
+      line('M' + errs.map((e, k) => `${x(k + 1).toFixed(1)} ${y(e).toFixed(1)}`).join('L'), 'var(--market)');
+    },
+    snap: (v, move) => clamp(Math.round(v) + move, 1, 60),
+    tip: v => ({ title: `${v} month${v > 1 ? 's' : ''} ahead`, rows: [{ v: errs[v - 1], text: '±' + errs[v - 1].toFixed(2), name: 'points', color: 'var(--market)' }] }),
+  });
+}
+
+/* ---------- section 3: two dates compared ---------- */
+const CMP_PRESETS = [['1 month ago', 1], ['6 months ago', 6], ['1 year ago', 12], ['2 years ago', 24], ['3 years ago', 36]];
+const monthsBack = m => lastAtOrBefore(D.days, addMonths(LAST, -m));
+function drawCompare() {
+  const years = state.cmpYears, first = firstIndex(years);
+  if (state.a > state.b) [state.a, state.b] = [state.b, state.a];
+  state.a = Math.max(state.a, first); state.b = Math.max(state.b, first);
+  const { a, b } = state, da = D.days[a], db = D.days[b], pa = path(a, years, 50), pb = path(b, years, 50);
+  const fa = path(a, 25, 50), fb = path(b, 25, 50), fixEnd = state.mortgage ? mortgage.end : -Infinity;
+  const x0 = Math.max(D.bankRate[0][0], addMonths(da, -12)), x1 = pb[pb.length - 1].d, reference = mortgageLine(x0, x1);
+  $('cmp-a').value = toISO(da); $('cmp-b').value = toISO(db);
+  $('cmp-a').min = $('cmp-b').min = toISO(D.days[first]);
+  [...$('cmp-presets').children].forEach((e, k) => e.setAttribute('aria-pressed', b === N - 1 && a === monthsBack(CMP_PRESETS[k][1])));
+  document.querySelectorAll('[data-cmp-years]').forEach(e => e.setAttribute('aria-pressed', +e.dataset.cmpYears === years));
+
+  const at = d => { const u = readPath(fa, d), v = readPath(fb, d); return { d, u: u && u.v, v: v && v.v }; };
+  const shift = p => { const c = p.v - p.u; return Math.abs(c) < 0.005 ? `stayed at ${pct(p.v)}` : `${c > 0 ? 'rose' : 'fell'} from ${pct(p.u)} to ${pct(p.v)}`; };
+  const next = at(addMonths(db, 12)), fix = fixEnd > db ? at(fixEnd) : null, known = p => p && p.u != null && p.v != null;
+  $('cmp-summary').textContent = a === b ? 'Both dates use the same curve. Pick two different dates to compare them.'
+    : !known(next) ? `The ${fmtDate(da)} path had already ended a year after ${fmtDate(db)}, so the two only overlap in part.`
+    : `Between ${fmtDate(da)} and ${fmtDate(db)}, the Bank Rate expected for ${fmtDate(next.d)} ${shift(next)}` + (known(fix) ? `. For ${fmtDate(fixEnd)}, when your fix ends, it ${shift(fix)}.` : '.');
+
+  legend('cmp-legend', [['var(--ink)', 'Bank Rate'], ['var(--earlier)', `Path on ${fmtDate(da)}`], ['var(--market)', `Path on ${fmtDate(db)}`],
+    ...(reference ? [['', mortgageText(), 'key dash']] : [])]);
+  const levels = [...bankRateLevels(x0, Math.min(x1, D.built)), ...pa.map(p => p.v), ...pb.map(p => p.v), ...(reference ? [reference.v] : [])];
+  chart($('cmp-chart'), {
+    label: `Line chart of the market's expected Bank Rate path on ${fmtDate(da)} and ${fmtDate(db)}. Use the arrow keys to read values.`,
+    height: 400, top: 58, x: [x0, x1], y: [Math.min(...levels), Math.max(...levels)], ticks: w => xTicks(x0, x1, w), reference, start: db,
+    draw(c) {
+      marker(c, da, fmtDate(da), 0); marker(c, db, fmtDate(db), 1);
+      if (fixEnd > db && fixEnd <= x1) marker(c, fixEnd, `Fix ends ${fmtDate(fixEnd)}`, 2);
+      c.line(bankRatePath(x0, x1, c.x, c.y), 'var(--ink)');
+      c.line(pathLine(pa, c.x, c.y), 'var(--earlier)'); c.line(pathLine(pb, c.x, c.y), 'var(--market)');
+    },
+    snap: (v, move) => Math.round(clamp(v + move * 30, x0, x1)),
+    tip(v) {
+      const u = readPath(pa, v), w = readPath(pb, v), actual = bankRate(v), rows = [];
+      if (u) rows.push({ v: u.v, name: `path on ${fmtDate(da)}`, color: 'var(--earlier)' });
+      if (w && a !== b) rows.push({ v: w.v, name: `path on ${fmtDate(db)}`, color: 'var(--market)' });
+      if (actual != null) rows.push({ v: actual, name: u || w ? 'actual Bank Rate' : 'Bank Rate', color: 'var(--ink)' });
+      return { title: fmtDate(v), rows };
+    },
+  });
+
+  const list = [6, 12, 24, 36, 60, 120, 180].filter(k => k <= years * 12).map(k => ({ ...at(addMonths(db, k)), name: fmtDate(addMonths(db, k)) }));
+  if (fix) list.push({ ...fix, name: `${fmtDate(fixEnd)} (fix ends)`, fix: true });
+  list.sort((p, q) => p.d - q.d);
+  fillTable($('cmp-table'), ['Bank Rate expected for', `On ${fmtDate(da)}`, `On ${fmtDate(db)}`, 'Change (points)', 'Actual'],
+    list.map(p => ({ name: p.name, fix: p.fix, cells: [p.u == null ? null : pct(p.u), p.v == null ? null : pct(p.v), known(p) ? signed(p.v - p.u) : null, bankRate(p.d) == null ? 'Not yet' : pct(bankRate(p.d))] })));
+  const short = [[fa, da], [fb, db]].filter(([f]) => f[f.length - 1].months <= 60).map(([, d]) => fmtDate(d));
+  $('cmp-note').textContent = years > 5 && short.length ? `The Bank of England has no data beyond 5 years for ${short.join(' or ')}, so that path stops there.`
+    : years > 5 ? `25 year data starts on ${fmtDate(D.days[FIRST_LONG])}, so you can't go back further than that here.`
+    : list.some(p => !known(p)) ? 'A dash means the path did not reach that date.' : '';
+}
+
+/* ---------- section 4: how past forecasts turned out ---------- */
+/* first curve published in each quarter */
+const QUARTERS = D.days.map((d, i) => i).filter(i => {
+  const q = d => { const t = new Date(d * DAY); return t.getUTCFullYear() * 4 + Math.floor(t.getUTCMonth() / 3); };
+  return i === 0 || q(D.days[i]) !== q(D.days[i - 1]);
+}).map(i => ({ i, d: D.days[i], pts: path(i, 5, 50) }));
+function drawPast() {
+  const x0 = FIRST, x1 = QUARTERS[QUARTERS.length - 1].pts[59].d;
+  const levels = [...bankRateLevels(x0, D.built), ...QUARTERS.flatMap(q => q.pts.map(p => p.v))];
+  legend('past-legend', [['var(--ink)', 'Bank Rate'], ['var(--market)', 'Market path, one per quarter']]);
+  const says = (q, months) => {
+    const p = q.pts[months - 1], actual = bankRate(p.d);
+    return { text: pct(p.v), name: `expected ${months / 12} year${months > 12 ? 's' : ''} later, ${actual == null ? 'not yet known' : 'actual ' + pct(actual)}`, color: 'var(--market)' };
+  };
+  chart($('past-chart'), {
+    label: "Line chart of Bank Rate since 2009 with the market's expected path from each quarter. Use the arrow keys to step through the forecasts.",
+    height: 400, x: [x0, x1], y: [Math.min(...levels), Math.max(...levels)], ticks: w => xTicks(x0, x1, w), start: x0, tipBefore: true,
+    draw({ root, x, y, line }) {
+      svg('path', { d: QUARTERS.map(q => pathLine(q.pts, x, y)).join(''), style: 'fill:none;stroke:var(--market);stroke-width:1;opacity:.5' }, root);
+      line(bankRatePath(x0, x1, x, y), 'var(--ink)');
+      this.trace = q => pathLine(q.pts, x, y);
+    },
+    snap(v, move) {
+      let k = Math.max(0, lastAtOrBefore(QUARTERS, v, q => q.d));
+      if (!move && QUARTERS[k + 1] && QUARTERS[k + 1].d - v < v - QUARTERS[k].d) k++;
+      return QUARTERS[clamp(k + move, 0, QUARTERS.length - 1)].d;
+    },
+    tip(v) {
+      const q = QUARTERS[lastAtOrBefore(QUARTERS, v, e => e.d)];
+      return { title: `Forecast on ${fmtDate(v)}`, path: this.trace(q), rows: [{ v: bankRate(v), name: 'Bank Rate that day', color: 'var(--ink)' }, says(q, 12), says(q, 24), says(q, 60)] };
+    },
+  });
+}
+
+const PERIODS = [['2009 to 2015', 2009, 2015], ['2016 to 2019', 2016, 2019], ['2020 to 2022', 2020, 2022], ['2023 onwards', 2023, 9999]];
+const MISS_MONTHS = [12, 24, 36, 60];
+/* actual Bank Rate minus the market path, one per curve, or null while the outcome is unknown */
+const MISSES = Object.fromEntries(MISS_MONTHS.map(months => [months, D.days.map((d, i) => {
+  const actual = bankRate(addMonths(d, months));
+  return actual == null ? null : actual - cell(FWD, i * M + months - 1);
+})]));
+function averageMiss(months, [, from, to]) {
+  let sum = 0, n = 0;
+  MISSES[months].forEach((v, i) => { const y = new Date(D.days[i] * DAY).getUTCFullYear(); if (v != null && y >= from && y <= to) { sum += v; n++; } });
+  return n ? sum / n : null;
+}
+function drawMisses() {
+  const months = state.missMonths, miss = MISSES[months], i1 = miss.findLastIndex(v => v != null), x1 = D.days[i1];
+  [...$('miss-years').children].forEach((b, k) => b.setAttribute('aria-pressed', MISS_MONTHS[k] === months));
+  const known = miss.slice(0, i1 + 1), lo = Math.min(0, ...known), hi = Math.max(0, ...known);
+  const ahead = `${months / 12} year${months > 12 ? 's' : ''}`, say = p => { const v = averageMiss(months, p); return `${Math.abs(v).toFixed(2)} points too ${v < 0 ? 'high' : 'low'}`; };
+  $('miss-summary').textContent = `Looking ${ahead} ahead, forecasts made from 2009 to 2015 averaged ${say(PERIODS[0])}, and those made from 2020 to 2022 averaged ${say(PERIODS[2])}.`;
+  chart($('miss-chart'), {
+    label: `Line chart of how far actual Bank Rate ended above or below forecasts made ${ahead} earlier. Use the arrow keys to read values.`,
+    height: 300, x: [FIRST, x1], y: [lo, hi], ticks: w => xTicks(FIRST, x1, w), start: x1,
+    tick: (t, digits) => (t > 0 ? '+' : t < 0 ? '−' : '') + Math.abs(t).toFixed(digits),
+    draw({ root, x, y, m, W, H, line }) {
+      const d = dailyPath(0, i1, i => miss[i], x, y);
+      svg('path', { d: `${d}L${x(x1).toFixed(1)} ${y(0)}L${x(FIRST).toFixed(1)} ${y(0)}Z`, style: 'fill:var(--market);opacity:.14' }, root);
+      svg('line', { x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), style: 'stroke:var(--ink-2);stroke-width:1.5' }, root);
+      line(d, 'var(--market)');
+      const halo = 'paint-order:stroke;stroke:var(--surface);stroke-width:4;stroke-linejoin:round';
+      svg('text', { x: m.l + 6, y: m.t + 16, style: halo }, root, 'Ended higher than expected');
+      svg('text', { x: W - m.r - 6, y: H - m.b - 9, 'text-anchor': 'end', style: halo }, root, 'Ended lower than expected');
+    },
+    snap: daySnap(0, i1),
+    tip(v) {
+      const i = lastAtOrBefore(D.days, v), then = addMonths(v, months);
+      return { title: `Forecast on ${fmtDate(v)} for ${fmtDate(then)}`, rows: [
+        { v: miss[i], text: signed(miss[i]), name: 'points', color: 'var(--market)' },
+        { text: pct(cell(FWD, i * M + months - 1)), name: 'expected', color: 'var(--market)' }, { text: pct(bankRate(then)), name: 'actual', color: 'var(--ink)' }] };
+    },
+  });
+  fillTable($('miss-table'), ['Forecast made', ...MISS_MONTHS.map(k => `${k / 12} year${k > 12 ? 's' : ''} ahead`)],
+    PERIODS.map(p => ({ name: p[0], cells: MISS_MONTHS.map(k => { const v = averageMiss(k, p); return v == null ? 'Not yet' : signed(v); }) })));
+}
+
+/* ---------- section 5: next fix ---------- */
+const NEXT_YEARS = [2, 5];
+/* Total interest from curve i out to t years: the area under the forward curve, or null past its end */
+function interest(i, t) {
+  let area = 0, t0 = 0, v0 = cell(FWD, i * M);
+  for (let k = 0; k < M; k++) {
+    const t1 = D.months[k] / 12, v1 = cell(FWD, i * M + k);
+    if (v1 == null) return null;
+    if (t <= t1) return area + (t - t0) * (v0 + v0 + (v1 - v0) * (t - t0) / (t1 - t0)) / 2;
+    area += (t1 - t0) * (v0 + v1) / 2; t0 = t1; v0 = v1;
+  }
+  return null;
+}
+/* OIS rate implied on curve day i for a fix of some years starting when the mortgage ends */
+function nextFix(i, years) {
+  const t = (mortgage.end - D.days[i]) / 365.25, a = interest(i, t), b = interest(i, t + years);
+  return a == null || b == null ? null : (b - a) / years;
+}
+function drawNextFix() {
+  document.querySelectorAll('[data-mortgage]').forEach(e => { e.hidden = !state.mortgage; });
+  if (!state.mortgage) return;
+  const j0 = lastAtOrBefore(D.days, mortgage.start - 1) + 1, i1 = lastAtOrBefore(D.days, mortgage.end), rates = NEXT_YEARS.map(() => new Map());
+  for (let i = j0; i <= i1; i++) NEXT_YEARS.forEach((n, k) => { const v = nextFix(i, n); if (v != null) rates[k].set(i, v); });
+  const days = [...rates[0].keys()], empty = days.length < 2;
+  $('next-body').hidden = empty;
+  if (empty) { $('next-summary').textContent = `There is not enough data to work out a fix starting ${fmtDate(mortgage.end)}. The curves run from ${fmtDate(FIRST)} to ${fmtDate(LAST)} and look at most 25 years ahead.`; return; }
+  const i0 = days[0], iN = days[days.length - 1], value = (k, i) => rates[k].get(i) ?? null;
+  const d0 = D.days[i0], d1 = D.days[iN], reference = mortgageLine(d0, d1);
+  const rows = NEXT_YEARS.map((n, k) => {
+    const all = [...rates[k].values()];
+    return { s: { name: `${n} year fix`, color: `var(--y${n})` }, k, a: value(k, i0), b: value(k, iN), lo: all.length ? Math.min(...all) : null, hi: all.length ? Math.max(...all) : null };
+  });
+
+  const say = r => { const c = r.b - r.a; return `${pct(r.b)} for ${r.s.name.replace(' fix', 's')} (${Math.abs(c) < 0.005 ? 'unchanged' : `${c > 0 ? 'up' : 'down'} ${Math.abs(c).toFixed(2)} points`})`; };
+  $('next-summary').textContent = `Implied OIS rate for a new fix starting ${fmtDate(mortgage.end)}, the day yours ends. On ${fmtDate(d1)} it was ` +
+    `${rows.filter(r => r.a != null && r.b != null).map(say).join(' and ')}, compared with ${fmtDate(d0)}.`;
+
+  legend('next-legend', [...rows.map(r => [r.s.color, r.s.name]), ['', mortgageText(), 'key dash']]);
+
+  const levels = [reference.v, ...rows.flatMap(r => [r.lo, r.hi])].filter(v => v != null);
+  chart($('next-chart'), {
+    label: `Line chart of the OIS rate implied for a fix starting ${fmtDate(mortgage.end)}, by day since your mortgage began. Use the arrow keys to read values.`,
+    height: 340, x: [d0, d1], y: [Math.min(...levels), Math.max(...levels)], ticks: w => xTicks(d0, d1, w), reference, start: d1,
+    draw({ x, y, line }) { for (const r of rows) if (r.lo != null) line(dailyPath(i0, iN, i => value(r.k, i), x, y), r.s.color); },
+    snap: daySnap(i0, iN),
+    tip(v) {
+      const i = lastAtOrBefore(D.days, v);
+      return { title: fmtDate(v), rows: rows.map(r => ({ v: value(r.k, i), name: r.s.name, color: r.s.color })).filter(r => r.v != null) };
+    },
+  });
+  changeTable($('next-table'), d0, d1, rows);
+}
+
+/* ---------- controls ---------- */
+$('freshness').textContent = `Latest curve: ${fmtDate(LAST)}. Bank Rate: ${pct(bankRate(D.built))}, checked ${fmtDate(D.built)}. Source: Bank of England.`;
+for (const id of ['from', 'to', 'asof', 'cmp-a', 'cmp-b']) { $(id).min = toISO(FIRST); $(id).max = toISO(id === 'asof' ? Math.max(LAST, D.built) : LAST); }
+for (const [name, start] of PRESETS) {
+  const b = el('button', '', $('presets'), name);
+  b.type = 'button'; b.addEventListener('click', () => { state.from = start(); state.to = LAST; drawOIS(); });
+}
+for (const s of SERIES) {
+  const l = el('label', 'check', $('series')), c = el('input', '', l);
+  c.type = 'checkbox'; c.checked = s.on; key(s.color, l); l.append(s.name);
+  c.addEventListener('change', () => { s.on = c.checked; drawOIS(); });
+}
+const mortgageKey = el('span', 'check', $('series'));
+mortgageKey.id = 'mortgage-key'; mortgageKey.style.cursor = 'default';
+key('', mortgageKey, 'key dash'); const mortgageKeyText = el('span', '', mortgageKey);
+const readDate = input => input.value && input.valueAsNumber > 0 ? toDay(input.value) : null;
+/* 'change' fires while a year is still being typed, so ignore dates before the data starts until the field is left */
+function onDate(id, apply) {
+  const run = final => { const d = readDate($(id)); if (d != null && (final || d >= FIRST)) apply(d); };
+  $(id).addEventListener('change', () => run(false));
+  $(id).addEventListener('blur', () => run(true));
+}
+onDate('from', d => { if (d !== state.from) setRange(d, state.to); });
+onDate('to', d => { if (d !== state.to) setRange(state.from, d); });
+onDate('asof', d => { const i = Math.max(firstIndex(state.years), lastAtOrBefore(D.days, d)); if (i !== state.i || D.days[i] !== d) { state.i = i; drawPath(); } });
+for (const [id, k] of [['cmp-a', 'a'], ['cmp-b', 'b']])
+  onDate(id, d => { const i = Math.max(firstIndex(state.cmpYears), lastAtOrBefore(D.days, d)); if (i !== state[k] || D.days[i] !== d) { state[k] = i; drawCompare(); } });
+for (const [name, months] of CMP_PRESETS) {
+  const e = el('button', '', $('cmp-presets'), name); e.type = 'button';
+  e.addEventListener('click', () => { state.a = monthsBack(months); state.b = N - 1; drawCompare(); });
+}
+document.querySelectorAll('[data-cmp-years]').forEach(e => e.addEventListener('click', () => { state.cmpYears = +e.dataset.cmpYears; drawCompare(); }));
+for (const months of MISS_MONTHS) {
+  const e = el('button', '', $('miss-years'), `${months / 12} year${months > 12 ? 's' : ''} ahead`); e.type = 'button';
+  e.addEventListener('click', () => { state.missMonths = months; drawMisses(); });
+}
+$('slider').max = N - 1;
+$('slider').addEventListener('input', e => { state.i = +e.target.value; drawPath(); });
+$('latest').addEventListener('click', () => { state.i = N - 1; drawPath(); });
+function drawMortgage() { drawOIS(); drawPath(); drawCompare(); drawNextFix(); }
+function showForm(open) {
+  $('mortgage-form').hidden = !open; $('mortgage-edit').setAttribute('aria-expanded', open); $('mortgage-error').textContent = '';
+  if (!open) return;
+  $('m-rate').value = mortgage ? mortgage.rate : ''; $('m-start').value = mortgage ? toISO(mortgage.start) : ''; $('m-end').value = mortgage ? toISO(mortgage.end) : '';
+  $('mortgage-remove').hidden = !mortgage; $('m-rate').focus();
+}
+function setMortgage(next) {
+  let kept = true;
+  mortgage = next; state.mortgage = !!next;
+  try { if (next) localStorage.setItem(STORE, JSON.stringify(next)); else localStorage.removeItem(STORE); } catch { kept = false; }
+  syncMortgage(); drawMortgage(); showForm(!kept);
+  if (!kept) $('mortgage-error').textContent = 'This browser would not save your details, so they will be gone when you close the page.';
+}
+function syncMortgage() {
+  $('mortgage-switch').hidden = !mortgage; $('mortgage').checked = state.mortgage;
+  $('mortgage-edit').textContent = mortgage ? 'Edit mortgage' : 'Add my mortgage';
+}
+syncMortgage();
+$('mortgage').addEventListener('change', e => { state.mortgage = e.target.checked; drawMortgage(); });
+$('mortgage-edit').addEventListener('click', () => showForm($('mortgage-form').hidden));
+$('mortgage-remove').addEventListener('click', () => setMortgage(null));
+$('mortgage-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const day = id => $(id).value ? toDay($(id).value) : NaN, next = { rate: $('m-rate').valueAsNumber, start: day('m-start'), end: day('m-end') };
+  if (validMortgage(next)) setMortgage(next);
+  else $('mortgage-error').textContent = !(next.rate >= 0 && next.rate <= 25) ? 'Enter a rate between 0 and 25.'
+    : Number.isNaN(next.start) || Number.isNaN(next.end) ? 'Enter both dates.' : 'The end date needs to be after the start date.';
+});
+$('band').addEventListener('change', e => { state.band = e.target.checked; drawPath(); });
+$('level').addEventListener('change', e => { state.level = e.target.value; drawPath(); });
+document.querySelectorAll('[data-years]').forEach(b => b.addEventListener('click', () => { state.years = +b.dataset.years; drawPath(); }));
+
+let width = 0;
+new ResizeObserver(() => { if (innerWidth !== width) { width = innerWidth; drawOIS(); drawPath(); drawCompare(); drawPast(); drawMisses(); drawNextFix(); } }).observe(document.body);
+</script>
+</body>
+</html>
